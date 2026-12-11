@@ -83,6 +83,7 @@ import static org.apache.flink.connector.pulsar.table.PulsarTableOptions.SOURCE_
 import static org.apache.flink.connector.pulsar.table.PulsarTableOptions.SOURCE_STOP_AT_PUBLISH_TIME;
 import static org.apache.flink.connector.pulsar.table.PulsarTableOptions.SOURCE_SUBSCRIPTION_NAME;
 import static org.apache.flink.connector.pulsar.table.PulsarTableOptions.SOURCE_SUBSCRIPTION_TYPE;
+import static org.apache.flink.connector.pulsar.table.PulsarTableOptions.SOURCE_WATERMARK_PROPERTY;
 import static org.apache.flink.connector.pulsar.table.PulsarTableOptions.TOPICS;
 import static org.apache.flink.connector.pulsar.table.PulsarTableOptions.VALUE_FORMAT;
 import static org.apache.flink.connector.pulsar.table.PulsarTableValidationUtils.validatePrimaryKeyConstraints;
@@ -173,7 +174,8 @@ public class PulsarTableFactory implements DynamicTableSourceFactory, DynamicTab
                 properties,
                 startCursor,
                 stopCursor,
-                subscriptionType);
+                subscriptionType,
+                tableOptions.get(SOURCE_WATERMARK_PROPERTY));
     }
 
     @Override
@@ -263,6 +265,7 @@ public class PulsarTableFactory implements DynamicTableSourceFactory, DynamicTab
                         SOURCE_STOP_AT_MESSAGE_ID,
                         SOURCE_STOP_AFTER_MESSAGE_ID,
                         SOURCE_STOP_AT_PUBLISH_TIME,
+                        SOURCE_WATERMARK_PROPERTY,
                         SINK_CUSTOM_TOPIC_ROUTER,
                         SINK_TOPIC_ROUTING_MODE,
                         SINK_MESSAGE_DELAY_INTERVAL,

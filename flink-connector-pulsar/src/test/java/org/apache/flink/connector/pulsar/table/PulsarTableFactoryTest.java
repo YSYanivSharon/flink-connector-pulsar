@@ -25,6 +25,8 @@ import org.apache.flink.connector.base.DeliveryGuarantee;
 import org.apache.flink.connector.pulsar.sink.PulsarSink;
 import org.apache.flink.connector.pulsar.sink.writer.router.TopicRoutingMode;
 import org.apache.flink.connector.pulsar.source.PulsarSource;
+import org.apache.flink.connector.pulsar.source.PulsarSourceOptions;
+import org.apache.flink.connector.pulsar.source.config.SourceConfiguration;
 import org.apache.flink.connector.pulsar.source.enumerator.cursor.StartCursor;
 import org.apache.flink.connector.pulsar.source.enumerator.cursor.StopCursor;
 import org.apache.flink.connector.pulsar.table.sink.PulsarTableSerializationSchemaFactory;
@@ -32,6 +34,7 @@ import org.apache.flink.connector.pulsar.table.sink.PulsarTableSink;
 import org.apache.flink.connector.pulsar.table.source.PulsarTableDeserializationSchemaFactory;
 import org.apache.flink.connector.pulsar.table.source.PulsarTableSource;
 import org.apache.flink.table.api.DataTypes;
+import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.catalog.Column;
 import org.apache.flink.table.catalog.ResolvedSchema;
 import org.apache.flink.table.catalog.WatermarkSpec;
@@ -53,6 +56,7 @@ import org.apache.pulsar.client.api.SubscriptionType;
 import org.assertj.core.util.Lists;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -72,6 +76,7 @@ import static org.apache.flink.table.factories.FactoryUtil.FORMAT;
 import static org.apache.flink.table.factories.utils.FactoryMocks.createTableSink;
 import static org.apache.flink.table.factories.utils.FactoryMocks.createTableSource;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * This test aims to verify that {@link PulsarTableFactory} can consume proper config options and
@@ -174,6 +179,35 @@ public class PulsarTableFactoryTest {
         ScanTableSource.ScanRuntimeProvider provider =
                 actualPulsarSource.getScanRuntimeProvider(ScanRuntimeProviderContext.INSTANCE);
         assertPulsarSourceIsSameAsExpected(provider);
+    }
+
+    @Test
+    public void sourceWatermarkSetsWatermarkProperty() throws Exception {
+        final Map<String, String> configuration = getBasicSourceOptions();
+        configuration.put("source.watermark-property", "nes-watermark");
+        final PulsarTableSource tableSource =
+                (PulsarTableSource) createTableSource(SCHEMA, configuration);
+
+        tableSource.applySourceWatermark();
+        PulsarSource<RowData> source =
+                assertPulsarSourceIsSameAsExpected(
+                        tableSource.getScanRuntimeProvider(ScanRuntimeProviderContext.INSTANCE));
+
+        Field field = PulsarSource.class.getDeclaredField("sourceConfiguration");
+        field.setAccessible(true);
+        SourceConfiguration sourceConfiguration = (SourceConfiguration) field.get(source);
+        assertThat(sourceConfiguration.get(PulsarSourceOptions.PULSAR_WATERMARK_PROPERTY))
+                .isEqualTo("nes-watermark");
+    }
+
+    @Test
+    public void sourceWatermarkWithoutPropertyFails() {
+        final PulsarTableSource tableSource =
+                (PulsarTableSource) createTableSource(SCHEMA, getBasicSourceOptions());
+
+        assertThatThrownBy(tableSource::applySourceWatermark)
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("source.watermark-property");
     }
 
     @Test

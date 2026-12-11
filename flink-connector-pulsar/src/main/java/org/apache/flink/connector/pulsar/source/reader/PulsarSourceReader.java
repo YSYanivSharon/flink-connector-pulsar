@@ -61,6 +61,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static org.apache.flink.connector.pulsar.common.config.PulsarClientFactory.createClient;
+import static org.apache.flink.connector.pulsar.source.PulsarSourceOptions.PULSAR_WATERMARK_PROPERTY;
 
 /**
  * The source reader for pulsar subscription Failover and Exclusive, which consumes the ordered
@@ -90,7 +91,9 @@ public class PulsarSourceReader<OUT>
             SourceReaderContext context) {
         super(
                 fetcherManager,
-                new PulsarRecordEmitter<>(deserializationSchema),
+                new PulsarRecordEmitter<>(
+                        deserializationSchema,
+                        sourceConfiguration.get(PULSAR_WATERMARK_PROPERTY)),
                 sourceConfiguration,
                 context);
 
@@ -122,6 +125,11 @@ public class PulsarSourceReader<OUT>
         Throwable cause = cursorCommitThrowable.get();
         if (cause != null) {
             throw new FlinkRuntimeException("An error occurred in acknowledge message.", cause);
+        }
+
+        if (sourceConfiguration.get(PULSAR_WATERMARK_PROPERTY) != null
+                && getNumberOfCurrentlyAssignedSplits() == 0) {
+            output.markIdle();
         }
 
         return super.pollNext(output);

@@ -635,4 +635,11 @@ public final class PulsarSourceOptions {
                                     .text(
                                             "The feature should be able to reduce client memory usage.")
                                     .build());
+
+    public static final ConfigOption<String> PULSAR_WATERMARK_PROPERTY =
+            ConfigOptions.key(SOURCE_CONFIG_PREFIX + "watermarkProperty")
+                    .stringType()
+                    .noDefaultValue()
+                    .withDescription(
+                            "The message property holding a watermark in epoch milliseconds, meaning no more messages with a smaller timestamp follow on the partition. The source emits it, minus one, as the partition's watermark.");
 }

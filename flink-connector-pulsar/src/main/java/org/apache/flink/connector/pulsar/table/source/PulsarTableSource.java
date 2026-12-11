@@ -23,16 +23,20 @@ import org.apache.flink.connector.pulsar.source.PulsarSource;
 import org.apache.flink.connector.pulsar.source.enumerator.cursor.StartCursor;
 import org.apache.flink.connector.pulsar.source.enumerator.cursor.StopCursor;
 import org.apache.flink.connector.pulsar.source.reader.deserializer.PulsarDeserializationSchema;
+import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.connector.ChangelogMode;
 import org.apache.flink.table.connector.format.DecodingFormat;
 import org.apache.flink.table.connector.source.DynamicTableSource;
 import org.apache.flink.table.connector.source.ScanTableSource;
 import org.apache.flink.table.connector.source.SourceProvider;
 import org.apache.flink.table.connector.source.abilities.SupportsReadingMetadata;
+import org.apache.flink.table.connector.source.abilities.SupportsSourceWatermark;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.types.DataType;
 
 import org.apache.pulsar.client.api.SubscriptionType;
+
+import javax.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -43,6 +47,8 @@ import java.util.Properties;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static org.apache.flink.connector.pulsar.source.PulsarSourceOptions.PULSAR_WATERMARK_PROPERTY;
+import static org.apache.flink.connector.pulsar.table.PulsarTableOptions.SOURCE_WATERMARK_PROPERTY;
 import static org.apache.flink.util.Preconditions.checkNotNull;
 
 /**
@@ -52,7 +58,7 @@ import static org.apache.flink.util.Preconditions.checkNotNull;
  *
  * <p>{@link PulsarTableSource}
  */
-public class PulsarTableSource implements ScanTableSource, SupportsReadingMetadata {
+public class PulsarTableSource implements ScanTableSource, SupportsReadingMetadata, SupportsSourceWatermark {
     // --------------------------------------------------------------------------------------------
     // Format attributes
     // --------------------------------------------------------------------------------------------
@@ -83,6 +89,10 @@ public class PulsarTableSource implements ScanTableSource, SupportsReadingMetada
 
     private final SubscriptionType subscriptionType;
 
+    @Nullable private final String watermarkProperty;
+
+    private boolean sourceWatermark;
+
     public PulsarTableSource(
             PulsarTableDeserializationSchemaFactory deserializationSchemaFactory,
             DecodingFormat<DeserializationSchema<RowData>> decodingFormatForReadingMetadata,
@@ -92,6 +102,28 @@ public class PulsarTableSource implements ScanTableSource, SupportsReadingMetada
             StartCursor startCursor,
             StopCursor stopCursor,
             SubscriptionType subscriptionType) {
+        this(
+                deserializationSchemaFactory,
+                decodingFormatForReadingMetadata,
+                changelogMode,
+                topics,
+                properties,
+                startCursor,
+                stopCursor,
+                subscriptionType,
+                null);
+    }
+
+    public PulsarTableSource(
+            PulsarTableDeserializationSchemaFactory deserializationSchemaFactory,
+            DecodingFormat<DeserializationSchema<RowData>> decodingFormatForReadingMetadata,
+            ChangelogMode changelogMode,
+            List<String> topics,
+            Properties properties,
+            StartCursor startCursor,
+            StopCursor stopCursor,
+            SubscriptionType subscriptionType,
+            @Nullable String watermarkProperty) {
         // Format attributes
         this.deserializationSchemaFactory = checkNotNull(deserializationSchemaFactory);
         this.decodingFormatForReadingMetadata = checkNotNull(decodingFormatForReadingMetadata);
@@ -102,6 +134,7 @@ public class PulsarTableSource implements ScanTableSource, SupportsReadingMetada
         this.startCursor = checkNotNull(startCursor);
         this.stopCursor = checkNotNull(stopCursor);
         this.subscriptionType = checkNotNull(subscriptionType);
+        this.watermarkProperty = watermarkProperty;
     }
 
     @Override
@@ -113,13 +146,19 @@ public class PulsarTableSource implements ScanTableSource, SupportsReadingMetada
     public ScanRuntimeProvider getScanRuntimeProvider(ScanContext context) {
         PulsarDeserializationSchema<RowData> deserializationSchema =
                 deserializationSchemaFactory.createPulsarDeserialization(context);
+        Properties sourceProperties = properties;
+        if (sourceWatermark) {
+            sourceProperties = new Properties();
+            sourceProperties.putAll(properties);
+            sourceProperties.setProperty(PULSAR_WATERMARK_PROPERTY.key(), watermarkProperty);
+        }
         PulsarSource<RowData> source =
                 PulsarSource.builder()
                         .setTopics(topics)
                         .setStartCursor(startCursor)
                         .setUnboundedStopCursor(stopCursor)
                         .setDeserializationSchema(deserializationSchema)
-                        .setProperties(properties)
+                        .setProperties(sourceProperties)
                         .build();
         return SourceProvider.of(source);
     }
@@ -173,13 +212,25 @@ public class PulsarTableSource implements ScanTableSource, SupportsReadingMetada
     }
 
     @Override
+    public void applySourceWatermark() {
+        if (watermarkProperty == null) {
+            throw new ValidationException(
+                    "SOURCE_WATERMARK() requires the table option '"
+                            + SOURCE_WATERMARK_PROPERTY.key()
+                            + "'.");
+        }
+        sourceWatermark = true;
+    }
+
+    @Override
     public String asSummaryString() {
         return "Pulsar table source";
     }
 
     @Override
     public DynamicTableSource copy() {
-        return new PulsarTableSource(
+        PulsarTableSource copy =
+                new PulsarTableSource(
                 deserializationSchemaFactory,
                 decodingFormatForReadingMetadata,
                 changelogMode,
@@ -187,7 +238,10 @@ public class PulsarTableSource implements ScanTableSource, SupportsReadingMetada
                 properties,
                 startCursor,
                 stopCursor,
-                subscriptionType);
+                subscriptionType,
+                watermarkProperty);
+        copy.sourceWatermark = sourceWatermark;
+        return copy;
     }
 
     @Override
@@ -208,7 +262,9 @@ public class PulsarTableSource implements ScanTableSource, SupportsReadingMetada
                 && Objects.equals(properties, that.properties)
                 && Objects.equals(startCursor, that.startCursor)
                 && Objects.equals(stopCursor, that.stopCursor)
-                && subscriptionType == that.subscriptionType;
+                && subscriptionType == that.subscriptionType
+                && Objects.equals(watermarkProperty, that.watermarkProperty)
+                && sourceWatermark == that.sourceWatermark;
     }
 
     @Override
@@ -221,6 +277,8 @@ public class PulsarTableSource implements ScanTableSource, SupportsReadingMetada
                 properties,
                 startCursor,
                 stopCursor,
-                subscriptionType);
+                subscriptionType,
+                watermarkProperty,
+                sourceWatermark);
     }
 }

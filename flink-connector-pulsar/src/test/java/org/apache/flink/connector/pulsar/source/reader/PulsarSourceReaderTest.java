@@ -66,6 +66,7 @@ import static org.apache.flink.connector.pulsar.source.PulsarSourceOptions.PULSA
 import static org.apache.flink.connector.pulsar.source.PulsarSourceOptions.PULSAR_MAX_FETCH_RECORDS;
 import static org.apache.flink.connector.pulsar.source.PulsarSourceOptions.PULSAR_MAX_FETCH_TIME;
 import static org.apache.flink.connector.pulsar.source.PulsarSourceOptions.PULSAR_SUBSCRIPTION_NAME;
+import static org.apache.flink.connector.pulsar.source.PulsarSourceOptions.PULSAR_WATERMARK_PROPERTY;
 import static org.apache.flink.connector.pulsar.testutils.PulsarTestCommonUtils.createPartitionSplit;
 import static org.apache.flink.connector.pulsar.testutils.PulsarTestCommonUtils.createPartitionSplits;
 import static org.apache.flink.connector.pulsar.testutils.runtime.PulsarRuntimeOperator.DEFAULT_PARTITIONS;
@@ -92,6 +93,24 @@ class PulsarSourceReaderTest extends PulsarTestSuiteBase {
         for (int i = 0; i < PulsarRuntimeOperator.DEFAULT_PARTITIONS; i++) {
             verifyNoSubscriptionCreated(TopicNameUtils.topicNameWithPartition(topicName, i));
         }
+    }
+
+    @Test
+    void readerWithoutSplitsIsIdle() throws Exception {
+        PulsarSourceReader<Integer> reader = sourceReader(randomAlphabetic(5));
+        AtomicBoolean idle = new AtomicBoolean();
+        TestingReaderOutput<Integer> output =
+                new TestingReaderOutput<Integer>() {
+                    @Override
+                    public void markIdle() {
+                        idle.set(true);
+                    }
+                };
+
+        reader.pollNext(output);
+        reader.close();
+
+        assertThat(idle).isTrue();
     }
 
     @Test
@@ -237,7 +256,14 @@ class PulsarSourceReaderTest extends PulsarTestSuiteBase {
     }
 
     private PulsarSourceReader<Integer> sourceReader() throws Exception {
+        return sourceReader(null);
+    }
+
+    private PulsarSourceReader<Integer> sourceReader(String watermarkProperty) throws Exception {
         Configuration configuration = operator().config();
+        if (watermarkProperty != null) {
+            configuration.set(PULSAR_WATERMARK_PROPERTY, watermarkProperty);
+        }
 
         configuration.set(PULSAR_MAX_FETCH_RECORDS, 1);
         configuration.set(PULSAR_FETCH_ONE_MESSAGE_TIME, Duration.ofSeconds(2));

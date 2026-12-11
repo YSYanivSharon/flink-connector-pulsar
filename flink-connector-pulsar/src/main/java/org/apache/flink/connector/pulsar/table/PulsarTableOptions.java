@@ -62,6 +62,13 @@ public final class PulsarTableOptions {
     // Table Source Options
     // --------------------------------------------------------------------------------------------
 
+    public static final ConfigOption<String> SOURCE_WATERMARK_PROPERTY =
+            ConfigOptions.key("source.watermark-property")
+                    .stringType()
+                    .noDefaultValue()
+                    .withDescription(
+                            "The message property holding the watermark in epoch milliseconds. It is used when the table declares a watermark with SOURCE_WATERMARK().");
+
     public static final ConfigOption<SubscriptionType> SOURCE_SUBSCRIPTION_TYPE =
             ConfigOptions.key("source.subscription-type")
                     .enumType(SubscriptionType.class)

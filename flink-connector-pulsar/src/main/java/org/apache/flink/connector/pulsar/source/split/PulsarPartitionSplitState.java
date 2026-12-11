@@ -34,6 +34,8 @@ public class PulsarPartitionSplitState {
 
     @Nullable private MessageId latestConsumedId;
 
+    private long lastWatermark = Long.MIN_VALUE;
+
     public PulsarPartitionSplitState(PulsarPartitionSplit split) {
         this.split = split;
     }
@@ -69,5 +71,13 @@ public class PulsarPartitionSplitState {
 
     public void setLatestConsumedId(@Nullable MessageId latestConsumedId) {
         this.latestConsumedId = latestConsumedId;
+    }
+
+    public long lastWatermark() {
+        return lastWatermark;
+    }
+
+    public void setLastWatermark(long lastWatermark) {
+        this.lastWatermark = lastWatermark;
     }
 }

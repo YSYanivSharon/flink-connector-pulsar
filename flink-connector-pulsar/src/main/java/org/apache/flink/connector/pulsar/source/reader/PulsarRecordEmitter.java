@@ -18,6 +18,7 @@
 
 package org.apache.flink.connector.pulsar.source.reader;
 
+import org.apache.flink.api.common.eventtime.Watermark;
 import org.apache.flink.api.connector.source.SourceOutput;
 import org.apache.flink.connector.base.source.reader.RecordEmitter;
 import org.apache.flink.connector.pulsar.source.reader.deserializer.PulsarDeserializationSchema;
@@ -25,6 +26,8 @@ import org.apache.flink.connector.pulsar.source.split.PulsarPartitionSplitState;
 import org.apache.flink.util.Collector;
 
 import org.apache.pulsar.client.api.Message;
+
+import javax.annotation.Nullable;
 
 /**
  * The {@link RecordEmitter} implementation for {@link PulsarSourceReader}. We would always update
@@ -35,9 +38,13 @@ public class PulsarRecordEmitter<T>
 
     private final PulsarDeserializationSchema<T> deserializationSchema;
     private final SourceOutputWrapper<T> sourceOutputWrapper;
+    @Nullable private final String watermarkProperty;
 
-    public PulsarRecordEmitter(PulsarDeserializationSchema<T> deserializationSchema) {
+    public PulsarRecordEmitter(
+            PulsarDeserializationSchema<T> deserializationSchema,
+            @Nullable String watermarkProperty) {
         this.deserializationSchema = deserializationSchema;
+        this.watermarkProperty = watermarkProperty;
         this.sourceOutputWrapper = new SourceOutputWrapper<>();
     }
 
@@ -52,9 +59,26 @@ public class PulsarRecordEmitter<T>
         // Deserialize the message and since it to output.
         deserializationSchema.deserialize(element, sourceOutputWrapper);
         splitState.setLatestConsumedId(element.getMessageId());
+        emitWatermark(element, output, splitState);
 
         // Release the messages if we use message pool in Pulsar.
         element.release();
+    }
+
+    private void emitWatermark(
+            Message<byte[]> element, SourceOutput<T> output, PulsarPartitionSplitState splitState) {
+        if (watermarkProperty == null) {
+            return;
+        }
+        String value = element.getProperty(watermarkProperty);
+        if (value == null) {
+            return;
+        }
+        long watermark = Long.parseLong(value);
+        if (watermark > splitState.lastWatermark()) {
+            output.emitWatermark(new Watermark(watermark - 1));
+            splitState.setLastWatermark(watermark);
+        }
     }
 
     private static class SourceOutputWrapper<T> implements Collector<T> {
