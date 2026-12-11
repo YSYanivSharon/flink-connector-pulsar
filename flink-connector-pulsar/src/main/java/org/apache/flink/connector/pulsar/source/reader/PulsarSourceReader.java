@@ -127,11 +127,6 @@ public class PulsarSourceReader<OUT>
             throw new FlinkRuntimeException("An error occurred in acknowledge message.", cause);
         }
 
-        if (sourceConfiguration.get(PULSAR_WATERMARK_PROPERTY) != null
-                && getNumberOfCurrentlyAssignedSplits() == 0) {
-            output.markIdle();
-        }
-
         return super.pollNext(output);
     }
 

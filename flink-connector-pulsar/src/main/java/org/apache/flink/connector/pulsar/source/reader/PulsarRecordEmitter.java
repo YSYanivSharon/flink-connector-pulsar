@@ -26,6 +26,8 @@ import org.apache.flink.connector.pulsar.source.split.PulsarPartitionSplitState;
 import org.apache.flink.util.Collector;
 
 import org.apache.pulsar.client.api.Message;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
 
@@ -36,9 +38,12 @@ import javax.annotation.Nullable;
 public class PulsarRecordEmitter<T>
         implements RecordEmitter<Message<byte[]>, T, PulsarPartitionSplitState> {
 
+    private static final Logger LOG = LoggerFactory.getLogger(PulsarRecordEmitter.class);
+
     private final PulsarDeserializationSchema<T> deserializationSchema;
     private final SourceOutputWrapper<T> sourceOutputWrapper;
     @Nullable private final String watermarkProperty;
+    private boolean warnedMalformed;
 
     public PulsarRecordEmitter(
             PulsarDeserializationSchema<T> deserializationSchema,
@@ -74,7 +79,19 @@ public class PulsarRecordEmitter<T>
         if (value == null) {
             return;
         }
-        long watermark = Long.parseLong(value);
+        long watermark;
+        try {
+            watermark = Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            if (!warnedMalformed) {
+                warnedMalformed = true;
+                LOG.warn(
+                        "Ignoring malformed watermark property '{}' value '{}'.",
+                        watermarkProperty,
+                        value);
+            }
+            return;
+        }
         if (watermark > splitState.lastWatermark()) {
             output.emitWatermark(new Watermark(watermark - 1));
             splitState.setLastWatermark(watermark);

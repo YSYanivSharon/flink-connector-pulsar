@@ -47,6 +47,7 @@ import java.util.Properties;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static org.apache.flink.connector.pulsar.source.PulsarSourceOptions.PULSAR_PARTITION_DISCOVERY_INTERVAL_MS;
 import static org.apache.flink.connector.pulsar.source.PulsarSourceOptions.PULSAR_WATERMARK_PROPERTY;
 import static org.apache.flink.connector.pulsar.table.PulsarTableOptions.SOURCE_WATERMARK_PROPERTY;
 import static org.apache.flink.util.Preconditions.checkNotNull;
@@ -58,7 +59,8 @@ import static org.apache.flink.util.Preconditions.checkNotNull;
  *
  * <p>{@link PulsarTableSource}
  */
-public class PulsarTableSource implements ScanTableSource, SupportsReadingMetadata, SupportsSourceWatermark {
+public class PulsarTableSource
+        implements ScanTableSource, SupportsReadingMetadata, SupportsSourceWatermark {
     // --------------------------------------------------------------------------------------------
     // Format attributes
     // --------------------------------------------------------------------------------------------
@@ -151,6 +153,7 @@ public class PulsarTableSource implements ScanTableSource, SupportsReadingMetada
             sourceProperties = new Properties();
             sourceProperties.putAll(properties);
             sourceProperties.setProperty(PULSAR_WATERMARK_PROPERTY.key(), watermarkProperty);
+            sourceProperties.setProperty(PULSAR_PARTITION_DISCOVERY_INTERVAL_MS.key(), "-1");
         }
         PulsarSource<RowData> source =
                 PulsarSource.builder()
@@ -231,14 +234,14 @@ public class PulsarTableSource implements ScanTableSource, SupportsReadingMetada
     public DynamicTableSource copy() {
         PulsarTableSource copy =
                 new PulsarTableSource(
-                deserializationSchemaFactory,
-                decodingFormatForReadingMetadata,
-                changelogMode,
-                topics,
-                properties,
-                startCursor,
-                stopCursor,
-                subscriptionType,
+                        deserializationSchemaFactory,
+                        decodingFormatForReadingMetadata,
+                        changelogMode,
+                        topics,
+                        properties,
+                        startCursor,
+                        stopCursor,
+                        subscriptionType,
                 watermarkProperty);
         copy.sourceWatermark = sourceWatermark;
         return copy;

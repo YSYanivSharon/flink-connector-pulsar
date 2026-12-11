@@ -61,10 +61,36 @@ class PulsarRecordEmitterTest {
         PulsarRecordEmitter<String> emitter = emitter(PROPERTY);
         PulsarPartitionSplitState state = state();
 
-        emitter.emitRecord(message("a", "1000"), output, state);
-        emitter.emitRecord(message("b", null), output, state);
+        emitter.emitRecord(message("a", "1000", 1000), output, state);
+        emitter.emitRecord(message("b", null, 1000), output, state);
 
-        assertThat(output.events).containsExactly("a", "wm999", "b");
+        assertThat(output.events).containsExactly("a@1000", "wm999", "b@1000");
+        assertThat(output.lastWatermark).isLessThan(output.lastRecordTimestamp);
+    }
+
+    @Test
+    void tracksWatermarkPerSplit() throws Exception {
+        Recorder outputA = new Recorder();
+        Recorder outputB = new Recorder();
+        PulsarRecordEmitter<String> emitter = emitter(PROPERTY);
+
+        emitter.emitRecord(message("a", "1000"), outputA, state());
+        emitter.emitRecord(message("b", "500"), outputB, state());
+
+        assertThat(outputA.events).containsExactly("a", "wm999");
+        assertThat(outputB.events).containsExactly("b", "wm499");
+    }
+
+    @Test
+    void ignoresMalformedProperty() throws Exception {
+        Recorder output = new Recorder();
+        PulsarRecordEmitter<String> emitter = emitter(PROPERTY);
+        PulsarPartitionSplitState state = state();
+
+        emitter.emitRecord(message("r1", "abc"), output, state);
+        emitter.emitRecord(message("r2", "abc"), output, state);
+
+        assertThat(output.events).containsExactly("r1", "r2");
     }
 
     @Test
@@ -107,9 +133,14 @@ class PulsarRecordEmitterTest {
                 new PulsarPartitionSplit(new TopicPartition("topic", 0), StopCursor.never()));
     }
 
-    @SuppressWarnings("unchecked")
     private static Message<byte[]> message(String rows, String watermark) {
+        return message(rows, watermark, 0);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Message<byte[]> message(String rows, String watermark, long eventTime) {
         Message<byte[]> message = mock(Message.class);
+        when(message.getEventTime()).thenReturn(eventTime);
         when(message.getValue()).thenReturn(rows.getBytes());
         when(message.getData()).thenReturn(rows.getBytes());
         when(message.getMessageId()).thenReturn(MessageId.earliest);
@@ -133,6 +164,8 @@ class PulsarRecordEmitterTest {
 
     private static class Recorder implements SourceOutput<String> {
         final List<String> events = new ArrayList<>();
+        long lastWatermark = Long.MIN_VALUE;
+        long lastRecordTimestamp = Long.MIN_VALUE;
 
         @Override
         public void collect(String record) {
@@ -141,11 +174,13 @@ class PulsarRecordEmitterTest {
 
         @Override
         public void collect(String record, long timestamp) {
-            events.add(record);
+            lastRecordTimestamp = timestamp;
+            events.add(record + "@" + timestamp);
         }
 
         @Override
         public void emitWatermark(Watermark watermark) {
+            lastWatermark = watermark.getTimestamp();
             events.add("wm" + watermark.getTimestamp());
         }
 

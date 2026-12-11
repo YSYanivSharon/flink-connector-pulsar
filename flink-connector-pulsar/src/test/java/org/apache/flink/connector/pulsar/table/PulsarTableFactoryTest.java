@@ -198,6 +198,7 @@ public class PulsarTableFactoryTest {
         SourceConfiguration sourceConfiguration = (SourceConfiguration) field.get(source);
         assertThat(sourceConfiguration.get(PulsarSourceOptions.PULSAR_WATERMARK_PROPERTY))
                 .isEqualTo("nes-watermark");
+        assertThat(sourceConfiguration.getPartitionDiscoveryIntervalMs()).isEqualTo(-1L);
     }
 
     @Test

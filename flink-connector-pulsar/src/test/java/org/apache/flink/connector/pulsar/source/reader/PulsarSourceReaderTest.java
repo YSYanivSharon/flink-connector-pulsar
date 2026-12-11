@@ -96,7 +96,7 @@ class PulsarSourceReaderTest extends PulsarTestSuiteBase {
     }
 
     @Test
-    void readerWithoutSplitsIsIdle() throws Exception {
+    void readerWithoutSplitsDoesNotMarkIdleAndFinishes() throws Exception {
         PulsarSourceReader<Integer> reader = sourceReader(randomAlphabetic(5));
         AtomicBoolean idle = new AtomicBoolean();
         TestingReaderOutput<Integer> output =
@@ -108,9 +108,12 @@ class PulsarSourceReaderTest extends PulsarTestSuiteBase {
                 };
 
         reader.pollNext(output);
-        reader.close();
+        assertThat(idle).isFalse();
 
-        assertThat(idle).isTrue();
+        reader.notifyNoMoreSplits();
+        assertThat(reader.pollNext(output)).isEqualTo(InputStatus.END_OF_INPUT);
+        assertThat(idle).isFalse();
+        reader.close();
     }
 
     @Test
